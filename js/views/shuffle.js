@@ -1,0 +1,102 @@
+/**
+ * 言葉あそびの画面。
+ *
+ * 出ているのは「いまの言葉」ひとつだけ。得点も残り時間も進捗バーも置かない。
+ * 終わりが見えると時計を気にしてしまい、眠るための道具として逆に働くため。
+ */
+
+import { el, toast } from "../util.js";
+import { shuffleSession, speechSupported, LENGTHS } from "../shuffle-session.js";
+
+export function render(root) {
+  const prefs = shuffleSession.prefs;
+
+  const wordText = el("div", { class: "shuffle-word", "aria-live": "polite" });
+  const hintText = el("div", { class: "shuffle-hint" });
+  const startBtn = el("button", { class: "btn btn-block", type: "button" });
+  const lengthChips = el("div", { class: "chips", role: "group", "aria-label": "長さ" });
+
+  const voiceToggle = el("button", {
+    class: "chip", type: "button", role: "switch",
+    "aria-checked": String(prefs.voice && speechSupported),
+    disabled: !speechSupported,
+    text: speechSupported ? "音声で読み上げ" : "読み上げ非対応",
+  });
+
+  function paintLengths() {
+    lengthChips.replaceChildren();
+    for (const [id, spec] of Object.entries(LENGTHS)) {
+      lengthChips.append(el("button", {
+        class: "chip", type: "button", "aria-pressed": String(id === prefs.length),
+        onclick: () => { shuffleSession.setLength(id); paintLengths(); },
+      }, [spec.label]));
+    }
+  }
+
+  /** 同じ要素のまま文字だけ替えるとアニメーションが再生されないので作り直す。 */
+  function showWord(text) {
+    if (wordText.textContent === text) return;
+    wordText.textContent = text;
+    wordText.classList.remove("is-in");
+    void wordText.offsetWidth;   // リフローを挟んでアニメーションを貼り直す
+    wordText.classList.add("is-in");
+  }
+
+  function paint(snap) {
+    if (snap.state === "running") {
+      showWord(snap.word ?? "…");
+      hintText.textContent = "この言葉を、ただ思い浮かべます";
+      startBtn.textContent = "やめる";
+      startBtn.classList.remove("btn-primary");
+    } else {
+      showWord(snap.state === "done" ? "おやすみなさい" : "");
+      hintText.textContent = snap.state === "done"
+        ? ""
+        : "目を閉じて、出てくる言葉をひとつずつ思い浮かべるだけです";
+      startBtn.textContent = "はじめる";
+      startBtn.classList.add("btn-primary");
+    }
+  }
+
+  startBtn.addEventListener("click", () => shuffleSession.toggle());
+  voiceToggle.addEventListener("click", () => {
+    const next = !prefs.voice;
+    shuffleSession.setVoice(next);
+    voiceToggle.setAttribute("aria-checked", String(next));
+  });
+
+  paintLengths();
+  shuffleSession.setFinishHandler(() => toast("言葉あそびが終わりました"));
+
+  root.replaceChildren(
+    el("h2", { id: "h-shuffle", text: "言葉あそび" }),
+    el("p", { class: "lede", text: "関係のない言葉が少しずつ出てきます。順番に思い浮かべて、そのまま手放してください。" }),
+    el("div", { class: "card shuffle-stage" }, [wordText, hintText]),
+    el("div", { class: "card" }, [startBtn]),
+    el("div", { class: "card" }, [
+      el("h3", { text: "長さ" }),
+      lengthChips,
+      el("p", { class: "muted", style: "margin-top:10px" },
+        ["時間が経つほど言葉の間隔が延び、声も小さくなります。残り時間は出しません（時計を気にすると眠りにくくなるため）。"]),
+    ]),
+    el("div", { class: "card" }, [
+      el("div", { class: "row" }, [
+        el("span", { class: "muted", text: speechSupported ? "目を閉じたまま使えます" : "この端末は音声合成に対応していません" }),
+        voiceToggle,
+      ]),
+      el("p", { class: "muted", style: "margin-top:12px" },
+        ["うまくいかない言葉（嫌な連想が湧くもの）は、飛ばして次を待って構いません。"]),
+    ]),
+    el("details", { class: "disclosure" }, [
+      el("summary", { text: "なぜこれで眠くなるのか" }),
+      el("p", { class: "muted" }, [
+        "眠れないときは、筋の通った考えごとが続いていることが多い。",
+        "互いに関係のない具体物を次々に思い浮かべると、その筋が途切れます。",
+        "得点も目標も置いていないのは、達成感が覚醒を上げてしまうためです。",
+      ]),
+    ]),
+  );
+
+  shuffleSession.bind(paint);
+  return () => shuffleSession.unbind(paint);
+}

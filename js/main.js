@@ -5,10 +5,12 @@ import { load, save } from "./store.js";
 import { stopAllLayers, anyPlaying } from "./audio.js";
 import { breathSession } from "./breath-session.js";
 import { nsdrSession } from "./nsdr-session.js";
+import { shuffleSession } from "./shuffle-session.js";
 
 import * as breathe from "./views/breathe.js";
 import * as sounds from "./views/sounds.js";
 import * as nsdr from "./views/nsdr.js";
+import * as shuffle from "./views/shuffle.js";
 import * as logView from "./views/log.js";
 import * as rhythm from "./views/rhythm.js";
 
@@ -16,6 +18,7 @@ const VIEWS = {
   breathe: { module: breathe, title: "呼吸ガイド" },
   sounds: { module: sounds, title: "サウンド" },
   nsdr: { module: nsdr, title: "NSDR" },
+  shuffle: { module: shuffle, title: "言葉あそび" },
   log: { module: logView, title: "睡眠ログ" },
   rhythm: { module: rhythm, title: "1日のリズム" },
 };
@@ -77,10 +80,12 @@ function setupDim() {
 
 function setupStopAll() {
   document.getElementById("stopAllBtn").addEventListener("click", () => {
-    const wasActive = anyPlaying() || breathSession.running || nsdrSession.running;
+    const wasActive = anyPlaying() || breathSession.running
+      || nsdrSession.running || shuffleSession.running;
     stopAllLayers();
     breathSession.stop();
     nsdrSession.stop();
+    shuffleSession.stop();
     toast(wasActive ? "すべて停止しました" : "動いているものはありません");
   });
 }
@@ -93,6 +98,7 @@ function setupRunningMarks() {
   const marks = {
     breathe: () => breathSession.running,
     nsdr: () => nsdrSession.running,
+    shuffle: () => shuffleSession.running,
     sounds: () => anyPlaying(),
   };
 

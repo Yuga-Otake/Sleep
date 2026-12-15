@@ -114,7 +114,7 @@ body {
 
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: color-mix(in srgb, var(--bg) 92%, transparent);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--line);
@@ -129,6 +129,7 @@ body {
   transition: color .15s;
 }
 .tabbar a .tab-ico { font-size: 17px; line-height: 1.2; }
+@media (max-width: 400px) { .tabbar a { font-size: 10px; } }
 .tabbar a[aria-current="page"] { color: var(--series-1); border-top-color: var(--series-1); }
 
 /* ---------- レイアウト ---------- */
@@ -396,3 +397,22 @@ footer.legal { max-width: var(--maxw); margin: 0 auto; padding: 0 var(--pad) 26p
   background: var(--series-1);
   box-shadow: 0 0 8px color-mix(in srgb, var(--series-1) 60%, transparent);
 }
+
+/* ---------- 言葉あそび ---------- */
+
+.shuffle-stage {
+  min-height: 210px;
+  display: grid; align-content: center; justify-items: center; gap: 14px;
+  text-align: center;
+}
+.shuffle-word {
+  font-size: 34px; font-weight: 300; letter-spacing: .08em;
+  color: var(--series-1); line-height: 1.4;
+}
+/* 言葉が入れ替わるたび静かに浮かび上がる。注意を引きすぎない速さにする。 */
+.shuffle-word.is-in { animation: wordIn 1.2s ease both; }
+.shuffle-word:empty { display: none; }
+.shuffle-hint { font-size: 13px; color: var(--text-3); line-height: 1.7; max-width: 22em; }
+
+@keyframes wordIn { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .shuffle-word.is-in { animation: none; } }
