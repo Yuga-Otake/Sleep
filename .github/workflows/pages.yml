@@ -25,6 +25,7 @@ jobs:
       - run: node tests/sleep-math.test.mjs
       - run: node tests/breath-math.test.mjs
       - run: node tests/shuffle.test.mjs
+      - run: node tests/health-import.test.mjs
 
   deploy:
     needs: test

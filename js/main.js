@@ -29,12 +29,16 @@ let current = null;
 let cleanup = null;
 
 function routeName() {
-  const name = location.hash.replace(/^#\/?/, "");
+  const name = location.hash.replace(/^#\/?/, "").split("?")[0];
   return VIEWS[name] ? name : DEFAULT_VIEW;
 }
 
-function show(name) {
-  if (name === current) return;
+/**
+ * @param {{force?: boolean}} options force は同じ画面でも描き直す。
+ *   ログ画面を開いたまま取り込み用の URL が開かれたときに使う。
+ */
+function show(name, { force = false } = {}) {
+  if (name === current && !force) return;
 
   // 前の画面のタイマーやアニメーションを必ず止めてから差し替える。
   cleanup?.();
@@ -125,7 +129,7 @@ function addFooter() {
   );
 }
 
-window.addEventListener("hashchange", () => show(routeName()));
+window.addEventListener("hashchange", () => show(routeName(), { force: location.hash.includes("?") }));
 
 addFooter();
 setupDim();

@@ -152,6 +152,8 @@ h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--text-1); 
   margin-bottom: 14px;
 }
 .card > :last-child { margin-bottom: 0; }
+/* スクロールで呼び出したとき、固定ヘッダーの下に潜り込まないように */
+.card { scroll-margin-top: 76px; }
 
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .stack { display: grid; gap: 12px; }
@@ -416,3 +418,18 @@ footer.legal { max-width: var(--maxw); margin: 0 auto; padding: 0 var(--pad) 26p
 
 @keyframes wordIn { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .shuffle-word.is-in { animation: none; } }
+
+/* ---------- ヘルスケアからの取り込み ---------- */
+
+textarea { min-height: 96px; font-family: var(--font-num); font-size: 13px; line-height: 1.5; resize: vertical; }
+
+.import-notice {
+  border-left: 2px solid var(--series-1);
+  background: var(--series-1-dim);
+  padding: 10px 14px; margin-bottom: 14px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 13px; line-height: 1.7;
+}
+.import-notice p { margin: 0 0 4px; }
+.import-notice p:last-child { margin-bottom: 0; }
+.import-notice[data-error="true"] { border-left-color: var(--critical); background: color-mix(in srgb, var(--critical) 12%, transparent); }

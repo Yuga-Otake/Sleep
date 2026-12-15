@@ -1,12 +1,13 @@
 /** 睡眠ログ。日々の記録を取り、指標とグラフ、床上時間の提案を返す。 */
 
-import { el, todayISO, formatDateShort, formatDuration, toast } from "../util.js";
+import { el, todayISO, formatDateShort, formatDuration, toast, hashParam, clearHashQuery } from "../util.js";
 import { loadEntries, upsertEntry, removeEntry, load, save } from "../store.js";
 import {
   metricsFor, recentMetrics, average, suggestWindow, averageRiseTime,
   MIN_ENTRIES, EFF_LOW, EFF_HIGH,
 } from "../sleep-math.js";
 import { renderEfficiencyChart } from "../chart.js";
+import { importFromText } from "../health-import.js";
 
 const PREF_KEY = "log-prefs";
 
@@ -46,17 +47,107 @@ export function render(root) {
     }));
   }
 
+  /* ---------- ヘルスケアからの取り込み ---------- */
+
+  const importNotice = el("div", { class: "import-notice", hidden: true });
+  const recordCard = el("div", { class: "card" }, [el("h3", { text: "記録する" }), importNotice, form]);
+
+  /**
+   * 取り込んだ内容は、保存せずに記録フォームへ入れるだけにする。ウォッチの記録は
+   * 日誌とは性質が違う（布団に入った時刻や眠りの質は分からない）ので、
+   * 必ず人の目を通してから保存してもらう。
+   */
+  function applyImport(text, source) {
+    const result = importFromText(text);
+    if (!result.ok) {
+      showNotice([result.reason, "ショートカットの出力をそのまま貼り付けているか確認してください。"], true);
+      toast("取り込めませんでした");
+      return;
+    }
+    fillForm(form, result.entry);
+
+    const notes = [
+      `${source}から ${formatDateShort(result.entry.date)} の睡眠を読み込みました（眠っていた時間 ${formatDuration(result.stats.asleepMinutes)}）。`,
+      "まだ保存されていません。内容を確認して「保存する」を押してください。",
+      ...result.notes,
+    ];
+    if (entries.some((e) => e.date === result.entry.date)) {
+      notes.push("この日の記録はすでにあります。保存すると上書きされます。");
+    }
+    showNotice(notes, false);
+    recordCard.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function showNotice(lines, isError) {
+    importNotice.hidden = false;
+    importNotice.dataset.error = String(isError);
+    importNotice.replaceChildren(...lines.map((line) => el("p", { text: line })));
+  }
+
+  const pasteArea = el("textarea", {
+    id: "import-text", rows: "4", spellcheck: "false",
+    placeholder: "2026-12-14T23:41:00+09:00,2026-12-15T02:10:00+09:00,コア",
+  });
+
+  const clipboardBtn = navigator.clipboard?.readText && el("button", {
+    class: "btn btn-sm", type: "button",
+    onclick: async () => {
+      try {
+        applyImport(await navigator.clipboard.readText(), "クリップボード");
+      } catch {
+        toast("クリップボードを読めませんでした。下の欄に貼り付けてください");
+      }
+    },
+  }, ["クリップボードから取り込む"]);
+
+  const importCard = el("div", { class: "card" }, [
+    el("h3", { text: "ヘルスケアから取り込む" }),
+    el("p", { class: "muted", style: "margin:0 0 12px" }, [
+      "Huawei Health などがヘルスケアに書いた睡眠を、iOS のショートカット経由で取り込みます。",
+      "取り込んだ内容は下の記録フォームに入るので、確認してから保存してください。",
+    ]),
+    clipboardBtn,
+    el("details", { class: "disclosure" }, [
+      el("summary", { text: "手で貼り付ける" }),
+      pasteArea,
+      el("button", {
+        class: "btn btn-sm", type: "button", style: "margin-top:8px",
+        onclick: () => applyImport(pasteArea.value, "貼り付けた内容"),
+      }, ["取り込む"]),
+    ]),
+  ]);
+
   paint();
 
   root.replaceChildren(
     el("h2", { id: "h-log", text: "睡眠ログ" }),
     el("p", { class: "lede", text: "記録は端末の中だけに保存されます。送信も同期もしません。" }),
     summary,
-    el("div", { class: "card" }, [el("h3", { text: "記録する" }), form]),
+    importCard,
+    recordCard,
     el("div", { class: "card" }, [el("h3", { text: "履歴" }), history]),
   );
 
+  // ショートカットが「#/log?import=…」で開いたとき。再読込で二重に入らないよう、読んだら消す。
+  const fromUrl = hashParam("import");
+  if (fromUrl != null) {
+    clearHashQuery();
+    applyImport(fromUrl, "ショートカット");
+  }
+
   return () => {};
+}
+
+/** 取り込んだ1日分を記録フォームに流し込む。 */
+function fillForm(form, entry) {
+  const set = (id, value) => { form.querySelector(`#${id}`).value = String(value); };
+  set("d-date", entry.date);
+  set("d-bedtime", entry.bedtime);
+  set("d-wake", entry.wake);
+  set("d-outofbed", entry.outOfBed);
+  set("d-latency", entry.latency);
+  set("d-awake", entry.awake);
+  set("d-quality", entry.quality);
 }
 
 /* ---------- 集計・提案 ---------- */

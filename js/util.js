@@ -73,6 +73,31 @@ export function formatDateShort(iso) {
   return `${m}/${d}(${dow})`;
 }
 
+/* ---------- URL ---------- */
+
+/**
+ * 「#/log?import=…」のような、ハッシュの後ろに付いた値を取り出す。
+ * URLSearchParams は「+」を空白に変えてしまい、時差の「+09:00」が壊れるので、
+ * 自前で切り出して decodeURIComponent だけをかける。
+ */
+export function hashParam(name) {
+  const query = location.hash.split("?")[1];
+  if (!query) return null;
+  for (const pair of query.split("&")) {
+    const i = pair.indexOf("=");
+    const key = i < 0 ? pair : pair.slice(0, i);
+    if (key !== name) continue;
+    try { return decodeURIComponent(i < 0 ? "" : pair.slice(i + 1)); } catch { return null; }
+  }
+  return null;
+}
+
+/** ハッシュの「?…」部分を、履歴を増やさずに取り除く（再読込で二重に取り込まないため）。 */
+export function clearHashQuery() {
+  const [path] = location.hash.split("?");
+  history.replaceState(null, "", `${location.pathname}${location.search}${path}`);
+}
+
 /* ---------- 画面 ---------- */
 
 let toastTimer = 0;
