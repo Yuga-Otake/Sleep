@@ -2,8 +2,10 @@
 process.env.TZ = "Asia/Tokyo";
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   parseDateTime, kindOf, parseSegments, mergeIntervals, entryFromSegments, importFromText,
+  SHORT_NIGHT_MIN,
 } from "../js/health-import.js";
 import { metricsFor } from "../js/sleep-math.js";
 
@@ -101,6 +103,63 @@ const NIGHT = [
   assert.equal(r.ok, true);
   assert.equal(r.entry.wake, "06:52");
   assert.ok(r.notes.some((n) => n.includes("読み取れなかった行が 1 行")));
+}
+
+/* ---------- 「列ごと」の形（繰り返しを使わないショートカット） ---------- */
+
+{
+  // 実際に iPhone のショートカットから届いた出力（制限 5 件・新しい順）
+  const real = readFileSync(new URL("./fixtures/shortcut-columns-limit5.txt", import.meta.url), "utf8");
+  const p = parseSegments(real);
+  assert.equal(p.format, "columns");
+  assert.equal(p.segments.length, 5);
+  assert.equal(p.skipped, 0);
+  // 隙間なく 05:34〜06:34 がつながる＝開始と終了の対応を取り違えていない
+  for (let i = 1; i < p.segments.length; i++) {
+    assert.equal(+p.segments[i].start, +p.segments[i - 1].end, `${i}番目がつながっていない`);
+  }
+
+  const r = importFromText(real);
+  assert.equal(r.entry.bedtime, "05:34");
+  assert.equal(r.entry.wake, "06:34");
+  assert.ok(r.stats.asleepMinutes < SHORT_NIGHT_MIN);
+  assert.ok(r.notes.some((n) => n.includes("制限")), "短すぎる夜は「制限」を疑うよう知らせる");
+  assert.ok(!r.notes.some((n) => n.includes("読み取れなかった")), "列ごとの形を読めない行として数えない");
+}
+
+{
+  // 一晩ぶん・新しい順・途中に覚醒あり。種類がどの区間に付くかを確かめる
+  const starts = ["2026-12-16T02:20:00+09:00", "2026-12-16T02:00:00+09:00", "2026-12-15T23:00:00+09:00"];
+  const ends = ["2026-12-16T07:00:00+09:00", "2026-12-16T02:20:00+09:00", "2026-12-16T02:00:00+09:00"];
+  const kinds = ["Deep", "Awake", "Core"];
+  const r = importFromText(`${starts.join("\n")},${ends.join("\n")},${kinds.join("\n")}`);
+  assert.equal(r.entry.bedtime, "23:00");
+  assert.equal(r.entry.wake, "07:00");
+  assert.equal(r.entry.awake, 20, "「覚醒」が正しく 02:00〜02:20 に付いている");
+  assert.ok(!r.notes.some((n) => n.includes("制限")), "8時間の夜では警告しない");
+}
+
+{
+  // 種類の数が合わないときは種類を捨てる（取り違えるよりよい）
+  const t = "2026-12-15T23:00+09:00\n2026-12-16T03:00+09:00,2026-12-16T03:00+09:00\n2026-12-16T07:00+09:00,In Bed";
+  const r = importFromText(t);
+  assert.equal(r.ok, true);
+  assert.equal(r.stats.asleepMinutes, 480);
+  assert.ok(r.notes.some((n) => n.includes("種類は使わず")));
+}
+
+{
+  // 種類の列がない（開始,終了 だけ）列ごとの形
+  const t = "2026-12-15T23:00+09:00\n2026-12-16T03:00+09:00,2026-12-16T03:00+09:00\n2026-12-16T07:00+09:00";
+  assert.equal(importFromText(t).stats.asleepMinutes, 480);
+}
+
+{
+  // 2行2列の行の形を、列ごとの形と取り違えない
+  const t = "2026-12-15T23:00+09:00,2026-12-16T03:00+09:00\n2026-12-16T03:30+09:00,2026-12-16T07:00+09:00";
+  const p = parseSegments(t);
+  assert.equal(p.format, "rows");
+  assert.equal(importFromText(t).entry.awake, 30);
 }
 
 /* ---------- 使えない入力 ---------- */

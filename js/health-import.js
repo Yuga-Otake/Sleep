@@ -11,6 +11,15 @@
  *   開始,終了,種類
  *   2026-12-14T23:41:00+09:00,2026-12-15T02:10:00+09:00,コア
  *
+ * ショートカットで「繰り返し」を使わず、一覧の変数をそのままテキストに入れると、
+ * 開始日だけ・終了日だけ・種類だけが縦に並び、それがカンマでつながった
+ * 「列ごと」の形になる。こちらのほうが作るのが簡単なので、これも受け付ける:
+ *
+ *   開始1
+ *   開始2,終了1
+ *   終了2,種類1
+ *   種類2
+ *
  * 種類は省略可（省略時は「眠っていた」扱い）。英語・日本語どちらの表記でも
  * 「ベッド」「覚醒」を含むかどうかで判定し、それ以外（コア・深い・レム・睡眠中…）
  * はすべて「眠っていた」とみなす。
@@ -22,6 +31,9 @@ import { toHHMM, todayISO } from "./util.js";
 
 /** これより長く途切れたら別の睡眠（昼寝など）とみなす。 */
 export const EPISODE_GAP_MIN = 120;
+
+/** 一晩の睡眠としてこれより短ければ、取り込み範囲を疑うよう知らせる。 */
+export const SHORT_NIGHT_MIN = 180;
 
 /* ---------- 文字列 → 区間 ---------- */
 
@@ -68,18 +80,50 @@ export function kindOf(label) {
  * @returns {{segments: {start: Date, end: Date, kind: string}[], skipped: number}}
  */
 export function parseSegments(text) {
+  const raw = String(text ?? "");
+  const columns = columnsToRows(raw);
+  const rows = columns
+    ? columns.rows
+    : raw.split(/[\r\n;]+/).filter((l) => l.trim()).map((l) => l.split(/[,\t|]/));
+
   const segments = [];
   let skipped = 0;
-  for (const line of String(text ?? "").split(/[\n;]+/)) {
-    if (!line.trim()) continue;
-    const [a, b, label] = line.split(/[,\t|]/).map((f) => f?.trim());
+  for (const [a, b, label] of rows) {
     const start = parseDateTime(a);
     const end = parseDateTime(b);
     if (!start || !end || end <= start) { skipped += 1; continue; }
-    segments.push({ start, end, kind: kindOf(label) });
+    segments.push({ start, end, kind: kindOf(label?.trim()) });
   }
   segments.sort((x, y) => x.start - y.start);
-  return { segments, skipped };
+  return {
+    segments,
+    skipped,
+    format: columns ? "columns" : "rows",
+    kindsDropped: Boolean(columns?.kindsDropped),
+  };
+}
+
+/**
+ * 「列ごと」の形なら行の形に組み直す。そうでなければ null。
+ *
+ * 見分け方: カンマで切ると 2〜3 個に分かれ、最初の2つがどちらも同じ数（2以上）の
+ * 日時の縦並びになっていること。行の形は、2行以上あればカンマで切った数が
+ * 3 を超えるか、最初の塊が1行になるので、取り違えない。
+ */
+function columnsToRows(text) {
+  const parts = text.split(",");
+  if (parts.length !== 2 && parts.length !== 3) return null;
+  const cols = parts.map((p) => p.split(/\r?\n/).map((v) => v.trim()).filter(Boolean));
+  const n = cols[0].length;
+  if (n < 2 || cols[1].length !== n) return null;
+  if (!cols[0].every(parseDateTime) || !cols[1].every(parseDateTime)) return null;
+
+  // 種類の数が合わないときは、どれがどれか分からないので使わない
+  const kinds = cols[2]?.length === n ? cols[2] : null;
+  return {
+    rows: cols[0].map((start, i) => [start, cols[1][i], kinds ? kinds[i] : ""]),
+    kindsDropped: cols.length === 3 && !kinds,
+  };
 }
 
 /* ---------- 区間 → 睡眠ログ ---------- */
@@ -173,7 +217,11 @@ export function entryFromSegments(segments) {
   if (episodes.length > 1) {
     notes.push(`別の時間帯の睡眠（昼寝など ${episodes.length - 1}件）は除き、いちばん長い睡眠だけを取り込みました。`);
   }
-  if (best.asleep < 60) notes.push("眠っていた時間が1時間未満です。取り込む範囲が正しいか確認してください。");
+  // 一晩としては短すぎる。ショートカットの「制限」が残っていて、
+  // 新しい数件しか取れていないことが多い（実際に 5 件・1 時間だけ届いた例があった）。
+  if (best.asleep < SHORT_NIGHT_MIN) {
+    notes.push(`眠っていた時間が ${Math.round(best.asleep)} 分しかありません。ショートカットの「ヘルスケアサンプルを検索」で「制限」がオンになっていると、最新の数件しか取れません。制限をオフにしてやり直してください。`);
+  }
   if (span > 16 * 60) notes.push("寝ついてから起きるまでが16時間を超えています。複数の夜が混ざっている可能性があります。");
 
   return {
@@ -186,10 +234,13 @@ export function entryFromSegments(segments) {
 
 /** テキストから一気に変換する。画面側はこれだけ呼べばよい。 */
 export function importFromText(text) {
-  const { segments, skipped } = parseSegments(text);
+  const { segments, skipped, kindsDropped } = parseSegments(text);
   const result = entryFromSegments(segments);
   if (result.ok && skipped) {
     result.notes.push(`読み取れなかった行が ${skipped} 行ありました（見出し行などは無視しています）。`);
+  }
+  if (result.ok && kindsDropped) {
+    result.notes.push("種類（コア・覚醒など）の数が日時の数と合わなかったため、種類は使わず、すべて「眠っていた」として扱いました。");
   }
   return result;
 }
