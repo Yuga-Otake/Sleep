@@ -15,7 +15,7 @@
 import { createWakeLock } from "./util.js";
 import { setNarrationActive } from "./audio.js";
 import { load, save } from "./store.js";
-import { createWordStream } from "./shuffle-words.js";
+import { createWordStream, createKanaStream } from "./shuffle-words.js";
 
 const PREF_KEY = "shuffle-prefs";
 
@@ -24,9 +24,22 @@ const INTERVAL_START = 6;
 const INTERVAL_END = 13;
 const RAMP_SECONDS = 10 * 60;   // この時間をかけて最長まで延ばす
 
+/**
+ * 自分で思い浮かべるモードの、1文字あたりの時間（秒）。
+ * その文字で始まるものを5〜10個思い浮かべられる長さから始め、だんだん延ばす。
+ * 目を閉じたまま使えるよう、ボタンを押さなくても次の文字へ進む。
+ */
+const SELF_START = 40;
+const SELF_END = 70;
+
 /** 読み上げの音量も少しずつ下げる。 */
 const VOLUME_START = 0.85;
 const VOLUME_END = 0.5;
+
+export const MODES = {
+  listen: { label: "聞いて思い浮かべる", note: "読み上げられる言葉を、ひとつずつ思い浮かべます。" },
+  self: { label: "自分で思い浮かべる", note: "出てきた文字で始まるものを、自分で次々に思い浮かべます。元の研究の形です。" },
+};
 
 export const LENGTHS = {
   short: { label: "15分", minutes: 15 },
@@ -34,8 +47,9 @@ export const LENGTHS = {
   open: { label: "眠るまで", minutes: 60 },
 };
 
-const prefs = load(PREF_KEY, { length: "long", voice: true });
+const prefs = load(PREF_KEY, { length: "long", voice: true, mode: "listen" });
 if (!LENGTHS[prefs.length]) prefs.length = "long";
+if (!MODES[prefs.mode]) prefs.mode = "listen";
 
 export const speechSupported = "speechSynthesis" in window;
 
@@ -65,6 +79,10 @@ function intervalAt(time) {
   return INTERVAL_START + (INTERVAL_END - INTERVAL_START) * ramp(time);
 }
 
+function selfIntervalAt(time) {
+  return SELF_START + (SELF_END - SELF_START) * ramp(time);
+}
+
 function volumeAt(time) {
   return VOLUME_START + (VOLUME_END - VOLUME_START) * ramp(time);
 }
@@ -88,7 +106,16 @@ function speak(word, time) {
 }
 
 function snapshot() {
-  return { state, word: state === "idle" ? null : current?.word ?? null, length: LENGTHS[prefs.length] };
+  const active = state !== "idle" && current;
+  return {
+    state,
+    mode: prefs.mode,
+    length: LENGTHS[prefs.length],
+    word: active ? current.word ?? null : null,
+    seed: active ? current.seed ?? null : null,
+    kana: active ? current.kana ?? null : null,
+    index: active ? current.index ?? 0 : 0,
+  };
 }
 
 function emit() {
@@ -101,12 +128,20 @@ function tick() {
 
   if (time >= totalSeconds()) return finish();
 
-  if (time >= nextAt) {
-    current = nextWord();
+  if (time >= nextAt) advance(time);
+}
+
+function advance(time) {
+  current = nextWord();
+  if (current.kana) {
+    // 新しいお題に入ったときだけお題の言葉を言い、あとは文字だけを言う
+    speak(current.index === 0 ? `${current.seed}。${current.kana}` : current.kana, time);
+    nextAt = time + selfIntervalAt(time);
+  } else {
     speak(current.word, time);
     nextAt = time + intervalAt(time);
-    emit();
   }
+  emit();
 }
 
 function halt(nextState) {
@@ -142,6 +177,20 @@ export const shuffleSession = {
     emit();
   },
 
+  setMode(id) {
+    if (!MODES[id]) return;
+    if (state === "running") this.stop();
+    prefs.mode = id;
+    this.savePrefs();
+    emit();
+  },
+
+  /** 自分で思い浮かべるモードで、待たずに次の文字へ進む（目を開けているとき用）。 */
+  skip() {
+    if (state !== "running") return;
+    advance(elapsed());
+  },
+
   setVoice(enabled) {
     prefs.voice = enabled;
     this.savePrefs();
@@ -154,7 +203,7 @@ export const shuffleSession = {
   start() {
     state = "running";
     startedAt = Date.now();
-    nextWord = createWordStream();
+    nextWord = prefs.mode === "self" ? createKanaStream() : createWordStream();
     current = null;
     nextAt = 0;
     wakeLock.acquire();
@@ -186,5 +235,5 @@ export const shuffleSession = {
   snapshot,
 
   /** テストと検証用。時間に対する間隔と音量の設計値を外から確かめられるように。 */
-  pacing: { intervalAt, volumeAt, INTERVAL_START, INTERVAL_END, RAMP_SECONDS },
+  pacing: { intervalAt, selfIntervalAt, volumeAt, INTERVAL_START, INTERVAL_END, SELF_START, SELF_END, RAMP_SECONDS },
 };

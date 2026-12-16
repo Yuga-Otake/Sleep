@@ -95,3 +95,67 @@ function shuffled(items, random) {
   }
   return copy;
 }
+
+/* ---------- 自分で思い浮かべるモード（本来の SDIT） ---------- */
+
+/**
+ * その文字で始まる言葉がほとんどないので、お題として出さないかな。
+ * 小さいかなや「ん」「っ」で止まると、思い浮かべるものがなくて焦り、かえって目が覚める。
+ */
+const UNUSABLE_KANA = new Set([..."んっゃゅょぁぃぅぇぉゎをぢづゐゑゔー"]);
+
+const isHiragana = (word) => /^[ぁ-ゖー]+$/.test(word);
+
+/**
+ * お題の言葉から、思い浮かべに使うかなを順に取り出す（同じかなが続けば1回にまとめる）。
+ * pos はお題の中での位置。画面で今の文字に印をつけるのに使う。
+ */
+export function usableKanaPositions(word) {
+  const out = [];
+  [...word].forEach((kana, pos) => {
+    if (UNUSABLE_KANA.has(kana)) return;
+    if (out.length && out[out.length - 1].kana === kana) return;
+    out.push({ kana, pos });
+  });
+  return out;
+}
+
+export function usableKana(word) {
+  return usableKanaPositions(word).map((k) => k.kana);
+}
+
+/** お題にできる言葉: ひらがなだけで書け、使えるかなを2つ以上含むもの。 */
+export const SEED_WORDS = Object.fromEntries(
+  CATEGORY_NAMES.map((name) => [name, CATEGORIES[name].filter((w) => isHiragana(w) && usableKana(w).length >= 2)]),
+);
+
+/**
+ * お題の言葉を選び、そのかなを1つずつ出す無限の列。言葉を使い切ったら次のお題へ。
+ * お題も「言葉あそび」と同じく、直前と別のカテゴリから選ぶ。
+ *
+ * @returns {() => {seed: string, kana: string, index: number, total: number}}
+ */
+export function createKanaStream(random = Math.random) {
+  const names = CATEGORY_NAMES.filter((name) => SEED_WORDS[name].length);
+  let lastCategory = null;
+  let seed = null;
+  let kanas = [];
+  let index = 0;
+
+  function nextSeed() {
+    const choices = names.filter((name) => name !== lastCategory);
+    const category = choices[Math.floor(random() * choices.length)];
+    const pool = SEED_WORDS[category];
+    seed = pool[Math.floor(random() * pool.length)];
+    lastCategory = category;
+    kanas = usableKana(seed);
+    index = 0;
+  }
+
+  return function next() {
+    if (!seed || index >= kanas.length) nextSeed();
+    const item = { seed, kana: kanas[index], index, total: kanas.length };
+    index += 1;
+    return item;
+  };
+}

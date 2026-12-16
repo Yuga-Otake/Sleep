@@ -415,6 +415,9 @@ footer.legal { max-width: var(--maxw); margin: 0 auto; padding: 0 var(--pad) 26p
 .shuffle-word.is-in { animation: wordIn 1.2s ease both; }
 .shuffle-word:empty { display: none; }
 .shuffle-hint { font-size: 13px; color: var(--text-3); line-height: 1.7; max-width: 22em; }
+.shuffle-seed { font-size: 15px; letter-spacing: .3em; color: var(--text-3); }
+.shuffle-seed:empty { display: none; }
+.shuffle-seed .is-current { color: var(--text-1); border-bottom: 1px solid var(--series-1); }
 
 @keyframes wordIn { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .shuffle-word.is-in { animation: none; } }
