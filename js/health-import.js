@@ -168,7 +168,25 @@ function asleepMinutes(episode) {
 }
 
 /**
- * 区間の列から、いちばん長い睡眠を1日分の記録にする。
+ * どの睡眠を取り込むか。
+ *
+ * 「いちばん長いもの」では足りない。ショートカットの「過去 1 日」は前の晩まで
+ * 含めて返してくることがあり（実際に2晩ぶん届いた）、前の晩のほうが長い日には
+ * 前の晩を取り込んでしまう。そこで「一晩らしい長さ（3時間以上）があるもののうち、
+ * いちばん新しいもの」を選ぶ。昼寝は短いので自然に外れる。該当がなければ
+ * （制限で数件しか取れなかったときなど）いちばん長いものにする。
+ */
+function pickMainSleep(scored) {
+  const nights = scored.filter((s) => s.asleep >= SHORT_NIGHT_MIN);
+  if (nights.length) {
+    const lastEnd = (s) => Math.max(...s.ep.map((seg) => seg.end));
+    return nights.reduce((a, b) => (lastEnd(b) > lastEnd(a) ? b : a));
+  }
+  return scored.reduce((a, b) => (b.asleep > a.asleep ? b : a));
+}
+
+/**
+ * 区間の列から、直近の夜の睡眠を1日分の記録にする。
  *
  * - 寝ついた時刻 = 最初に「眠っていた」区間が始まった時刻
  * - 起床        = 最後に「眠っていた」区間が終わった時刻
@@ -183,7 +201,7 @@ export function entryFromSegments(segments) {
 
   const episodes = splitEpisodes(segments);
   const scored = episodes.map((ep) => ({ ep, asleep: asleepMinutes(ep) }));
-  const best = scored.reduce((a, b) => (b.asleep > a.asleep ? b : a));
+  const best = pickMainSleep(scored);
   if (best.asleep <= 0) return { ok: false, reason: "「眠っていた」区間が見つかりませんでした（ベッドにいた時間しかない可能性があります）。" };
 
   const asleep = mergeIntervals(best.ep.filter((s) => s.kind === "asleep"));
@@ -215,7 +233,8 @@ export function entryFromSegments(segments) {
     notes.push("ウォッチは「布団に入った時刻」を記録しないため、就床は寝ついた時刻と同じにしてあり、寝つくまでの時間は0分になっています。覚えていれば直してください。");
   }
   if (episodes.length > 1) {
-    notes.push(`別の時間帯の睡眠（昼寝など ${episodes.length - 1}件）は除き、いちばん長い睡眠だけを取り込みました。`);
+    const [, m, d] = entry.date.split("-").map(Number);
+    notes.push(`別の時間帯の睡眠（前の晩や昼寝など ${episodes.length - 1}件）は除き、${m}/${d} の朝に終わった睡眠だけを取り込みました。`);
   }
   // 一晩としては短すぎる。ショートカットの「制限」が残っていて、
   // 新しい数件しか取れていないことが多い（実際に 5 件・1 時間だけ届いた例があった）。

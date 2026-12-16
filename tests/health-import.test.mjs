@@ -162,6 +162,43 @@ const NIGHT = [
   assert.equal(importFromText(t).entry.awake, 30);
 }
 
+/* ---------- 前の晩まで入ってきたとき（「過去1日」で2晩ぶん届いた実例） ---------- */
+
+{
+  const real = readFileSync(new URL("./fixtures/shortcut-columns-two-nights.txt", import.meta.url), "utf8");
+  const p = parseSegments(real);
+  assert.equal(p.format, "columns");
+  assert.equal(p.segments.length, 73);
+  assert.equal(p.skipped, 0);
+
+  const r = importFromText(real);
+  assert.deepEqual(r.entry, {
+    date: "2026-12-16", bedtime: "23:34", wake: "06:34", outOfBed: "06:34",
+    latency: 0, awake: 12, quality: 3,
+  });
+  assert.equal(r.stats.asleepMinutes, 408);
+  assert.equal(r.stats.asleepMinutes + r.entry.awake, 420, "眠っていた＋起きていた＝寝ついてから起きるまで");
+  assert.ok(r.notes.some((n) => n.includes("12/16 の朝に終わった睡眠だけ")));
+  assert.ok(!r.notes.some((n) => n.includes("制限")), "一晩ぶん取れていれば制限の警告は出さない");
+}
+
+{
+  // 前の晩のほうが長くても、直近の夜を取る
+  const longer = "2026-12-14T22:00+09:00,2026-12-15T07:00+09:00,Core";   // 9時間
+  const recent = "2026-12-16T00:00+09:00,2026-12-16T05:00+09:00,Core";   // 5時間
+  const r = importFromText(`${recent}\n${longer}`);
+  assert.equal(r.entry.date, "2026-12-16");
+  assert.equal(r.entry.wake, "05:00");
+}
+
+{
+  // 夜のあとに昼寝をしていても、夜のほうを取る
+  const night = "2026-12-15T23:00+09:00,2026-12-16T07:00+09:00,Core";
+  const nap = "2026-12-16T13:00+09:00,2026-12-16T13:40+09:00,Core";
+  const r = importFromText(`${night}\n${nap}`);
+  assert.equal(r.entry.wake, "07:00");
+}
+
 /* ---------- 使えない入力 ---------- */
 
 assert.equal(importFromText("").ok, false);
